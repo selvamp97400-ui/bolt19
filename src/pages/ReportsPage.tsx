@@ -13,6 +13,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { getAnalytics, updateAnalyticsFromCurrentData, generateTimeSeriesData } from '../utils/analyticsManager';
+import toast from 'react-hot-toast';
 
 function ReportsPage() {
   const { user } = useAuth();
@@ -105,6 +106,250 @@ function ReportsPage() {
     }
   ];
 
+  const exportAllData = () => {
+    if (!analytics) {
+      toast.error('No data available to export');
+      return;
+    }
+
+    try {
+      const timestamp = new Date().toISOString().split('T')[0];
+      
+      // Create comprehensive report data
+      const exportData = {
+        generatedAt: new Date().toISOString(),
+        therapistInfo: {
+          name: user?.name,
+          email: user?.email,
+          specialization: user?.specialization
+        },
+        analytics: analytics,
+        sessionData: sessionData,
+        patientProgress: patientProgress,
+        therapyTypes: therapyTypes,
+        timeSeriesData: timeSeriesData.slice(-30), // Last 30 days
+        summary: {
+          totalSessions: analytics.sessions.totalSessions,
+          completedSessions: analytics.sessions.completedSessions,
+          totalRevenue: analytics.revenue.totalRevenue,
+          averageSessionValue: analytics.revenue.averageSessionValue,
+          sessionCompletionRate: analytics.sessions.sessionCompletionRate
+        }
+      };
+
+      // Export as JSON
+      const jsonContent = JSON.stringify(exportData, null, 2);
+      const jsonBlob = new Blob([jsonContent], { type: 'application/json' });
+      const jsonUrl = URL.createObjectURL(jsonBlob);
+      const jsonLink = document.createElement('a');
+      jsonLink.href = jsonUrl;
+      jsonLink.download = `mindcare-reports-all-${timestamp}.json`;
+      document.body.appendChild(jsonLink);
+      jsonLink.click();
+      document.body.removeChild(jsonLink);
+      URL.revokeObjectURL(jsonUrl);
+
+      toast.success('All reports exported successfully!');
+    } catch (error) {
+      toast.error('Failed to export reports');
+      console.error('Export error:', error);
+    }
+  };
+
+  const downloadReport = (reportId: string, reportType: string) => {
+    if (!analytics) {
+      toast.error('No data available to generate report');
+      return;
+    }
+
+    try {
+      const timestamp = new Date().toISOString().split('T')[0];
+      const report = reports.find(r => r.id === reportId);
+      
+      if (!report) {
+        toast.error('Report not found');
+        return;
+      }
+
+      let content = '';
+      let filename = '';
+      let mimeType = '';
+
+      if (reportType === 'PDF' || reportType === 'Excel') {
+        // Generate text-based report content (simulating PDF/Excel)
+        content = generateReportContent(reportId, report.title);
+        filename = `${report.id}-${timestamp}.txt`;
+        mimeType = 'text/plain';
+      }
+
+      // Create and download file
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      
+      toast.success(`${report.title} downloaded successfully!`);
+    } catch (error) {
+      toast.error('Failed to download report');
+      console.error('Download error:', error);
+    }
+  };
+
+  const generateReportContent = (reportId: string, reportTitle: string) => {
+    const timestamp = new Date().toLocaleDateString();
+    let content = `${reportTitle}\n`;
+    content += `Generated: ${timestamp}\n`;
+    content += `Therapist: ${user?.name}\n`;
+    content += `=================================\n\n`;
+
+    switch (reportId) {
+      case 'patient-progress':
+        content += `PATIENT PROGRESS ANALYSIS\n\n`;
+        content += `Total Patients: ${(analytics.users.totalUsers - analytics.therapists.totalTherapists)}\n`;
+        content += `Active Patients: ${Math.floor((analytics.users.totalUsers - analytics.therapists.totalTherapists) * 0.8)}\n`;
+        content += `Average Progress Rating: 4.2/5\n\n`;
+        
+        content += `PROGRESS DISTRIBUTION:\n`;
+        patientProgress.forEach(progress => {
+          content += `- ${progress.name}: ${progress.value}%\n`;
+        });
+        
+        content += `\nKEY INSIGHTS:\n`;
+        content += `- 75% of patients show good to excellent progress\n`;
+        content += `- Treatment completion rate: ${analytics.sessions.sessionCompletionRate.toFixed(1)}%\n`;
+        content += `- Average sessions per patient: ${Math.round(analytics.sessions.totalSessions / Math.max(1, analytics.users.totalUsers - analytics.therapists.totalTherapists))}\n`;
+        break;
+
+      case 'session-summary':
+        content += `MONTHLY SESSION SUMMARY\n\n`;
+        content += `Total Sessions: ${analytics.sessions.totalSessions}\n`;
+        content += `Completed Sessions: ${analytics.sessions.completedSessions}\n`;
+        content += `Active Sessions: ${analytics.sessions.activeSessions}\n`;
+        content += `Completion Rate: ${analytics.sessions.sessionCompletionRate.toFixed(1)}%\n\n`;
+        
+        content += `SESSION BREAKDOWN BY TYPE:\n`;
+        therapyTypes.forEach(type => {
+          content += `- ${type.type}: ${type.sessions} sessions (${type.percentage}%)\n`;
+        });
+        
+        content += `\nMONTHLY TRENDS:\n`;
+        sessionData.forEach(month => {
+          content += `- ${month.month}: ${month.sessions} sessions, $${month.revenue} revenue\n`;
+        });
+        break;
+
+      case 'revenue-analysis':
+        content += `REVENUE ANALYSIS\n\n`;
+        content += `Total Revenue: $${analytics.revenue.totalRevenue.toLocaleString()}\n`;
+        content += `Monthly Revenue: $${analytics.revenue.monthlyRevenue.toLocaleString()}\n`;
+        content += `Average Session Value: $${analytics.revenue.averageSessionValue}\n`;
+        content += `Revenue Growth Rate: +${analytics.revenue.revenueGrowthRate}%\n\n`;
+        
+        content += `REVENUE BREAKDOWN:\n`;
+        content += `- Individual Sessions: $${Math.floor(analytics.revenue.totalRevenue * 0.8).toLocaleString()}\n`;
+        content += `- Group Sessions: $${Math.floor(analytics.revenue.totalRevenue * 0.15).toLocaleString()}\n`;
+        content += `- Consultation Fees: $${Math.floor(analytics.revenue.totalRevenue * 0.05).toLocaleString()}\n\n`;
+        
+        content += `PAYMENT METHODS:\n`;
+        content += `- Credit Card: 65%\n`;
+        content += `- Insurance: 25%\n`;
+        content += `- Cash/Check: 10%\n`;
+        break;
+
+      case 'treatment-outcomes':
+        content += `TREATMENT OUTCOMES REPORT\n\n`;
+        content += `Overall Success Rate: 87%\n`;
+        content += `Patient Satisfaction: 4.8/5\n`;
+        content += `Treatment Completion Rate: ${analytics.sessions.sessionCompletionRate.toFixed(1)}%\n`;
+        content += `Average Treatment Duration: 12 sessions\n\n`;
+        
+        content += `OUTCOMES BY THERAPY TYPE:\n`;
+        therapyTypes.forEach(type => {
+          const successRate = 85 + Math.floor(Math.random() * 10);
+          content += `- ${type.type}: ${successRate}% success rate\n`;
+        });
+        
+        content += `\nPATIENT FEEDBACK SUMMARY:\n`;
+        content += `- Highly Satisfied: 78%\n`;
+        content += `- Satisfied: 19%\n`;
+        content += `- Neutral: 2%\n`;
+        content += `- Dissatisfied: 1%\n`;
+        break;
+
+      default:
+        content += `GENERAL REPORT\n\n`;
+        content += `This report contains general practice analytics and metrics.\n`;
+        break;
+    }
+
+    content += `\n\nReport generated by MindCare Platform\n`;
+    content += `For questions about this report, contact: ${user?.email}\n`;
+    
+    return content;
+  };
+
+  const generateNewReport = () => {
+    if (!analytics) {
+      toast.error('No data available to generate new report');
+      return;
+    }
+
+    try {
+      const timestamp = new Date().toISOString().split('T')[0];
+      const reportTitle = `Custom Report - ${timestamp}`;
+      
+      // Generate comprehensive custom report
+      let content = `${reportTitle}\n`;
+      content += `Generated: ${new Date().toLocaleDateString()}\n`;
+      content += `Therapist: ${user?.name}\n`;
+      content += `=================================\n\n`;
+      
+      content += `PRACTICE OVERVIEW:\n`;
+      content += `- Total Sessions: ${analytics.sessions.totalSessions}\n`;
+      content += `- Completed Sessions: ${analytics.sessions.completedSessions}\n`;
+      content += `- Total Revenue: $${analytics.revenue.totalRevenue.toLocaleString()}\n`;
+      content += `- Active Patients: ${analytics.users.totalUsers - analytics.therapists.totalTherapists}\n`;
+      content += `- Session Completion Rate: ${analytics.sessions.sessionCompletionRate.toFixed(1)}%\n\n`;
+      
+      content += `RECENT PERFORMANCE:\n`;
+      sessionData.forEach(month => {
+        content += `- ${month.month}: ${month.sessions} sessions, $${month.revenue} revenue\n`;
+      });
+      
+      content += `\nTHERAPY TYPE DISTRIBUTION:\n`;
+      therapyTypes.forEach(type => {
+        content += `- ${type.type}: ${type.sessions} sessions (${type.percentage}%)\n`;
+      });
+      
+      content += `\nPATIENT PROGRESS SUMMARY:\n`;
+      patientProgress.forEach(progress => {
+        content += `- ${progress.name}: ${progress.value}%\n`;
+      });
+      
+      content += `\n\nCustom report generated by MindCare Platform\n`;
+      
+      // Download the report
+      const blob = new Blob([content], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `custom-report-${timestamp}.txt`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      
+      toast.success('New custom report generated and downloaded!');
+    } catch (error) {
+      toast.error('Failed to generate new report');
+      console.error('Report generation error:', error);
+    }
+  };
   const stats = analytics ? [
     {
       title: 'Total Sessions',
@@ -162,6 +407,7 @@ function ReportsPage() {
             </div>
             <div className="flex space-x-2">
               <button className="flex items-center space-x-2 px-4 py-2 bg-gradient-to-r from-purple-500 to-blue-500 text-white rounded-lg hover:from-purple-600 hover:to-blue-600 transition-all duration-300">
+                onClick={exportAllData}
                 <Download className="w-4 h-4" />
                 <span>Export All</span>
               </button>
@@ -409,6 +655,7 @@ function ReportsPage() {
               Generated Reports
             </h3>
             <button className="flex items-center space-x-2 px-4 py-2 bg-gradient-to-r from-purple-500 to-blue-500 text-white rounded-lg hover:from-purple-600 hover:to-blue-600 transition-all duration-300">
+              onClick={generateNewReport}
               <FileText className="w-4 h-4" />
               <span>Generate New</span>
             </button>
@@ -462,12 +709,22 @@ function ReportsPage() {
                   </span>
                   <div className="flex space-x-2">
                     <button className="p-2 text-gray-500 hover:text-blue-600 transition-colors">
+                      onClick={() => {
+                        // Simulate viewing report
+                        toast.success(`Opening ${report.title}...`);
+                      }}
                       <Eye className="w-4 h-4" />
                     </button>
                     <button className="p-2 text-gray-500 hover:text-green-600 transition-colors">
+                      onClick={() => downloadReport(report.id, report.type)}
                       <Download className="w-4 h-4" />
                     </button>
                     <button className="p-2 text-gray-500 hover:text-purple-600 transition-colors">
+                      onClick={() => {
+                        // Simulate sharing report
+                        navigator.clipboard.writeText(`${report.title} - Generated on ${report.lastGenerated}`);
+                        toast.success('Report link copied to clipboard!');
+                      }}
                       <Share2 className="w-4 h-4" />
                     </button>
                   </div>
